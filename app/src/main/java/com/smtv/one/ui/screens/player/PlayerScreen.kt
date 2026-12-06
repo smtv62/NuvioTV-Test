@@ -1799,7 +1799,10 @@ private fun ExoPlayerSurface(
     val latestBindSubtitleView by rememberUpdatedState(onBindSubtitleView)
     val latestSubtitleStyle by rememberUpdatedState(subtitleStyle)
     val playerView = remember(context, player) {
-        PlayerView(context).apply {
+        // texture_view: SurfaceView bu TV'de donanim video plane'ine
+        // yonlendiriliyor ve MI_DISP_Flip hatasiyla mute kaliyor (goruntu yok).
+        (android.view.LayoutInflater.from(context)
+            .inflate(R.layout.player_view_texture, null, false) as PlayerView).apply {
             useController = false
             isFocusable = false
             isFocusableInTouchMode = false
