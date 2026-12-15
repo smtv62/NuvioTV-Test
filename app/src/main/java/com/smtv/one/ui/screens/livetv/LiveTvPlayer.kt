@@ -35,7 +35,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -43,10 +44,12 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.smtv.one.R
+import com.smtv.one.ui.screens.player.PlayerPlaybackNetworking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +64,14 @@ private const val DEFAULT_USER_AGENT =
  */
 private const val DEFAULT_ACCEPT_LANGUAGE = "tr-TR,tr;q=0.9,en;q=0.8"
 
+/**
+ * Cloudflare korumalı spor kaynakları (taraftarium, birazspor vb.) istek
+ * biçimine bakar: `Sec-Fetch-Mode: cors` ve `Accept` gelmediğinde 403 döner.
+ * Tarayıcı istekleri bu başlıkları her gönderir; oynatıcı da varsayılan olarak ekler.
+ */
+private const val DEFAULT_SEC_FETCH_MODE = "cors"
+private const val DEFAULT_ACCEPT = "*/*"
+
 /** Canli yayin tamponu: allocator segmenti (64 KB) ve native ust sinir (48 MB). */
 private const val LIVE_ALLOCATOR_SEGMENT_SIZE = 64 * 1024
 private const val LIVE_TARGET_BUFFER_BYTES = 48 * 1024 * 1024
@@ -68,6 +79,10 @@ private const val LIVE_TARGET_BUFFER_BYTES = 48 * 1024 * 1024
 /**
  * Her istekte M3U'dan gelen header'ları (Referer / User-Agent / Origin) ekleyen veri kaynağı.
  * Kanal değiştiğinde [headers] güncellenir; bir sonraki bağlantı yeni header ile açılır.
+ *
+ * Cloudflare korumalı kaynaklar (taraftarium/birazspor vb.) HTTP/1.1 + `Accept-Language`
+ * kombinasyonunda 403 döner; HTTP/2'de ise `Accept-Language` zorunludur. Bu yüzden
+ * HTTP/2 pazarlaşabilen OkHttp kullanılır ve tarayıcı başlıkları varsayılan olarak eklenir.
  */
 @OptIn(markerClass = [UnstableApi::class])
 class HeaderDataSourceFactory : DataSource.Factory {
@@ -83,11 +98,14 @@ class HeaderDataSourceFactory : DataSource.Factory {
         if (requestHeaders.keys.none { it.equals("Accept-Language", ignoreCase = true) }) {
             requestHeaders["Accept-Language"] = DEFAULT_ACCEPT_LANGUAGE
         }
-        return DefaultHttpDataSource.Factory()
+        if (requestHeaders.keys.none { it.equals("Sec-Fetch-Mode", ignoreCase = true) }) {
+            requestHeaders["Sec-Fetch-Mode"] = DEFAULT_SEC_FETCH_MODE
+        }
+        if (requestHeaders.keys.none { it.equals("Accept", ignoreCase = true) }) {
+            requestHeaders["Accept"] = DEFAULT_ACCEPT
+        }
+        return OkHttpDataSource.Factory(liveStreamingHttpClient)
             .setDefaultRequestProperties(requestHeaders)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(25_000)
-            .setAllowCrossProtocolRedirects(true)
             .createDataSource()
     }
 }
@@ -96,6 +114,23 @@ private val probeClient = OkHttpClient.Builder()
     .connectTimeout(10, TimeUnit.SECONDS)
     .readTimeout(10, TimeUnit.SECONDS)
     .build()
+
+/**
+ * Canlı yayın istemcisi.
+ *
+ * [PlayerPlaybackNetworking.createHttpClient] performans modu kapalıyken
+ * `applyNetworkOptimizations` ile protokolü HTTP/1.1'e sabitler; Cloudflare
+ * korumalı spor kaynakları (taraftarium vb.) ise HTTP/1.1 + `Accept-Language`
+ * kombinasyonunda 403 döner. Bu yüzden burada HTTP/2 pazarlaşmasına izin veren
+ * ayrı bir istemci kullanılır; HTTP/2 başarısız olursa OkHttp kendiliğinden
+ * HTTP/1.1'e düşer.
+ */
+private val liveStreamingHttpClient: OkHttpClient by lazy {
+    PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
+        .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+}
 
 /**
  * Canli yayin (IPTV + Spor) icin ayarli tamponlama.
@@ -166,6 +201,12 @@ private suspend fun probeMimeType(url: String, headers: Map<String, String>): St
             if (headers.keys.none { it.equals("Accept-Language", ignoreCase = true) }) {
                 builder.header("Accept-Language", DEFAULT_ACCEPT_LANGUAGE)
             }
+            if (headers.keys.none { it.equals("Sec-Fetch-Mode", ignoreCase = true) }) {
+                builder.header("Sec-Fetch-Mode", DEFAULT_SEC_FETCH_MODE)
+            }
+            if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
+                builder.header("Accept", DEFAULT_ACCEPT)
+            }
             if (range) builder.header("Range", "bytes=0-0")
             return builder.build()
         }
@@ -216,6 +257,7 @@ class LiveTvPlayerHandle internal constructor(
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = state
+                Log.d("LiveTvPlayer", "state=$state isPlaying=$isPlaying")
                 if (state != Player.STATE_IDLE) isPreparing = false
                 if (state == Player.STATE_READY) errorMessage = null
             }
@@ -227,7 +269,9 @@ class LiveTvPlayerHandle internal constructor(
             override fun onPlayerError(error: PlaybackException) {
                 isPreparing = false
                 errorMessage = error.message ?: error.errorCodeName
-                Log.w("LiveTvPlayer", "Oynatma hatasi: $errorMessage")
+                val failedUri = (error.cause as? HttpDataSource.InvalidResponseCodeException)
+                    ?.dataSpec?.uri
+                Log.w("LiveTvPlayer", "Oynatma hatasi: $errorMessage url=$failedUri")
                 errorCount++
             }
         })
@@ -238,6 +282,7 @@ class LiveTvPlayerHandle internal constructor(
 
     /** Yeni kaynağı hazırlar; header'lar bağlantılara uygulanır. */
     suspend fun play(url: String?, headers: Map<String, String>) {
+        Log.d("LiveTvPlayer", "play cagirildi url=$url headers=$headers")
         if (url.isNullOrBlank()) {
             isPreparing = false
             errorMessage = null
@@ -254,11 +299,13 @@ class LiveTvPlayerHandle internal constructor(
             ?: probeMimeType(url, headers)
             ?: "application/x-mpegURL" // uzantısız uçlar IPTV'de çoğunlukla HLS
 
+        Log.d("LiveTvPlayer", "mime=$mimeType -> setMediaItem+prepare")
         val item = MediaItem.Builder().setUri(url).setMimeType(mimeType).build()
         lastMediaItem = item
         player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
+        Log.d("LiveTvPlayer", "prepare tamamlandi state=${player.playbackState}")
     }
 
     /**
