@@ -109,8 +109,8 @@ android {
         // Surum adı uygulama ici guncelleyici tarafindan karsilastirilir; uzak
         // surumden kucuk bir build "guncelleme" olarak gosterilip duzeltmeleri
         // geri alabilirdi. Bu yuzden her yayinda yukari tasınır.
-        versionCode = 1073
-        versionName = "1.1.0-beta.9"
+        versionCode = 1074
+        versionName = "1.1.0-beta.10"
 
         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
