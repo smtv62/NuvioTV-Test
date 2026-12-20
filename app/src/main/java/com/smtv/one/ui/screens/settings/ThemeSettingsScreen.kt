@@ -325,6 +325,8 @@ fun ThemeSettingsContent(
                     onClick = { showLanguageDialog = true }
                 )
             }
+
+            AmbientModeSettingsCard()
         }
         SettingsVerticalScrollIndicators(state = themeScrollState)
     }

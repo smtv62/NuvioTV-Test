@@ -70,6 +70,7 @@ fun NuvioDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
     ) {
+        com.smtv.one.ui.screens.ambient.AmbientDialogEffect(onDismiss = onDismiss)
         Box(
             modifier = Modifier
                 .width(width)

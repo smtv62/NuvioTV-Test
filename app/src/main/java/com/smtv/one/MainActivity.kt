@@ -185,6 +185,9 @@ import com.smtv.one.ui.components.ProfileAvatarCircle
 import com.smtv.one.ui.navigation.NuvioNavHost
 import com.smtv.one.ui.navigation.Screen
 import com.smtv.one.ui.membership.LocalMemberAccess
+import com.smtv.one.ui.screens.ambient.AmbientIdleController
+import com.smtv.one.ui.screens.ambient.AmbientModeHost
+import com.smtv.one.ui.screens.ambient.LocalAmbientIdleController
 import com.smtv.one.ui.screens.account.AuthQrSignInScreen
 import com.smtv.one.ui.screens.addon.EssentialAddonSetupScreen
 import com.smtv.one.ui.screens.profile.ProfileSelectionScreen
@@ -709,6 +712,7 @@ open class MainActivity : ComponentActivity() {
                     LocalAlwaysBackdropWithLogo provides mainUiPrefs.alwaysBackdropWithLogo,
                     LocalMemberAccess provides mainUiPrefs.memberAccess,
                     com.smtv.one.core.player.LocalTrailerPlayerPool provides trailerPlayerPool,
+                    LocalAmbientIdleController provides ambientIdleController,
                     LocalSplashBackground provides splashBackground,
                     LocalStartupLoadingState provides startupLoadingState,
                     LocalStartupSplashEnabled provides startupSplashEnabled
@@ -1243,6 +1247,14 @@ open class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
+
+                            AmbientModeHost(
+                                controller = ambientIdleController,
+                                allowed = !blockedAmbientRoutes.any { prefix ->
+                                    currentRoute == prefix || currentRoute?.startsWith(prefix) == true
+                                } && autoNextOverlay == null,
+                                onShown = { trailerPlayerPool.stop() }
+                            )
                         }
                     }
                 } 
@@ -1352,7 +1364,19 @@ open class MainActivity : ComponentActivity() {
     // and then immediately exiting the app).
     val longPressBackHeld = mutableStateOf(false)
 
+    private val ambientIdleController = AmbientIdleController()
+
+    // Ambient mode never takes over these routes: live video playback (player, live TV,
+    // sports), the pre-playback stream picker, and detail pages that may auto-play trailers.
+    private val blockedAmbientRoutes = listOf("player/", "stream/", "detail/", "live_tv", "sports")
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        ambientIdleController.onInteraction()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (ambientIdleController.consumeKeyEvent(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
                 if (event.action == KeyEvent.ACTION_UP) longPressBackHeld.value = false

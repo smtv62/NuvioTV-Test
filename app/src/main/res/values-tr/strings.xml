@@ -398,6 +398,20 @@
     <string name="settings_style_horizon_desc">Gezinme sekmeleri üstte</string>
     <string name="appearance_font_and_language">Yazı Tipi ve Dil</string>
     <string name="appearance_font_and_language_subtitle">Uygulama dilini ve arayüz yazı tipini özelleştirin</string>
+    <string name="ambient_mode_title">Bekleme Modu</string>
+    <string name="ambient_mode_subtitle">TV boşta kaldığında kataloglardan görseller göster</string>
+    <string name="ambient_mode_enabled_subtitle">Uzaktan kumanda girişi olmadığında ekranı arka plan görselleriyle doldur</string>
+    <string name="ambient_mode_timeout">Şu Süreden Sonra Başlat</string>
+    <string name="ambient_mode_timeout_subtitle">Bekleme modu başlamadan önce beklenecek süre</string>
+    <plurals name="ambient_mode_timeout_minutes">
+        <item quantity="one">%1$d dakika</item>
+        <item quantity="other">%1$d dakika</item>
+    </plurals>
+    <string name="ambient_mode_catalogs">Kataloglar</string>
+    <string name="ambient_mode_catalogs_subtitle">Görsellerin alınacağı en fazla 3 katalog seçin</string>
+    <string name="ambient_mode_catalogs_dialog_subtitle">En fazla 3 katalog seçin</string>
+    <string name="ambient_mode_catalogs_default">Ana ekranla aynı</string>
+    <string name="ambient_mode_catalogs_count">%2$d içinden %1$d</string>
     <string name="cd_selected">Seçili</string>
 
     <!-- AboutScreen -->
